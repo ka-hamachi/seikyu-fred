@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { google, drive_v3 } from "googleapis";
 import { supabase } from "@/lib/supabase";
-import { parsePdfWithGemini, extractClientFromFileName } from "@/lib/pdf-parser";
+import { parsePdfWithGemini, parseReceiptWithGemini, extractClientFromFileName } from "@/lib/pdf-parser";
 import type { LinkedFolderType } from "@/types";
 
 const TABLE_BY_TYPE: Record<LinkedFolderType, string> = {
   sales: "sales_invoices",
   payment: "payment_invoices",
   hightore_payment: "hightore_payment_invoices",
+  receipt: "receipts",
 };
 
 export async function POST(req: NextRequest) {
@@ -144,8 +145,10 @@ export async function POST(req: NextRequest) {
   // 4. Add new files (download PDF + Gemini parse) in parallel
   const addResults = await Promise.all(
     newDriveFiles.map(async ([driveFileId, file]) => {
-      let client = "";
+      const isReceipt = type === "receipt";
+      let name = ""; // 請求書は請求先・請求元、領収書は商品名
       let amount = 0;
+      let memo: string | null = null;
 
       try {
         const dlRes = await drive.files.get(
@@ -153,26 +156,33 @@ export async function POST(req: NextRequest) {
           { responseType: "arraybuffer" }
         );
         const buffer = new Uint8Array(dlRes.data as ArrayBuffer);
-        const geminiResult = await parsePdfWithGemini(buffer, type === "sales" ? "sales" : "payment", file.mimeType);
-        client = geminiResult.client;
-        amount = geminiResult.amount;
+        if (isReceipt) {
+          const receipt = await parseReceiptWithGemini(buffer, file.mimeType);
+          name = receipt.productName;
+          amount = receipt.amount;
+          memo = receipt.memo;
+        } else {
+          const geminiResult = await parsePdfWithGemini(buffer, type === "sales" ? "sales" : "payment", file.mimeType);
+          name = geminiResult.client;
+          amount = geminiResult.amount;
+        }
       } catch (err) {
         console.error(`[sync] PDF parse error for ${file.name}:`, err);
       }
 
-      if (!client) {
-        client = extractClientFromFileName(file.name);
+      if (!name && !isReceipt) {
+        name = extractClientFromFileName(file.name);
       }
+      name ||= file.name.replace(/\.(pdf|png|jpe?g|webp)$/i, "");
 
       const { error: insertError } = await supabase.from(tableName).insert({
-        client: client || file.name.replace(/\.(pdf|png|jpe?g|webp)$/i, ""),
+        ...(isReceipt ? { product_name: name } : { client: name, status: "unpaid" }),
         amount,
-        status: "unpaid",
         issue_date: month + "-01",
         pdf_file_name: file.name,
         drive_file_id: driveFileId,
         source_folder: file.sourceFolder,
-        memo: null,
+        memo,
       });
 
       if (insertError) {

@@ -68,7 +68,7 @@ export default function LinkedFolders({ type, month, accessToken, onSync }: Link
         if (parts.length > 0) {
           setSyncMessage(parts.join(" / "));
         } else if (!silent) {
-          setSyncMessage("新しい請求書はありませんでした");
+          setSyncMessage(`新しい${type === "receipt" ? "領収書" : "請求書"}はありませんでした`);
         }
       }
     } catch (err) {

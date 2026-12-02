@@ -27,8 +27,20 @@ export interface PaymentInvoice {
   createdAt: string;
 }
 
+export interface Receipt {
+  id: string;
+  productName: string;
+  amount: number;
+  issueDate: string;
+  pdfFileName?: string;
+  sourceFolder?: string;
+  driveFileId?: string;
+  memo?: string;
+  createdAt: string;
+}
+
 // 連携フォルダの種別（Drive同期の取り込み先テーブルに対応）
-export type LinkedFolderType = "sales" | "payment" | "hightore_payment";
+export type LinkedFolderType = "sales" | "payment" | "hightore_payment" | "receipt";
 
 export interface CreditPayment {
   id: string;

@@ -175,27 +175,29 @@ export default function Sidebar() {
 
       {/* Mobile bottom navigation */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50 safe-bottom">
-        {/* 項目が増えて幅が足りないときは横スクロール */}
-        <div className="flex items-center h-16 overflow-x-auto">
-          {allNavItems.map((item) => {
-            const isActive = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex flex-col items-center justify-center gap-0.5 flex-1 shrink-0 min-w-16 h-full transition-colors ${
-                  isActive ? "text-blue-600" : "text-gray-400"
-                }`}
-              >
-                {item.icon}
-                <span className="text-[10px] font-medium">{item.shortLabel}</span>
-              </Link>
-            );
-          })}
+        <div className="flex items-center h-16">
+          {/* 項目が増えて幅が足りないときは横スクロール（連携ボタンは右端に固定して常に見せる） */}
+          <div className="flex items-center h-full flex-1 min-w-0 overflow-x-auto">
+            {allNavItems.map((item) => {
+              const isActive = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex flex-col items-center justify-center gap-0.5 flex-1 shrink-0 min-w-16 h-full transition-colors ${
+                    isActive ? "text-blue-600" : "text-gray-400"
+                  }`}
+                >
+                  {item.icon}
+                  <span className="text-[10px] font-medium">{item.shortLabel}</span>
+                </Link>
+              );
+            })}
+          </div>
           {session ? (
             <button
               onClick={() => signOut()}
-              className="flex flex-col items-center justify-center gap-0.5 flex-1 shrink-0 min-w-16 h-full text-emerald-500"
+              className="flex flex-col items-center justify-center gap-0.5 shrink-0 w-16 h-full border-l border-gray-200 text-emerald-500"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5 13l4 4L19 7" />
@@ -205,7 +207,7 @@ export default function Sidebar() {
           ) : (
             <button
               onClick={() => signIn("google")}
-              className="flex flex-col items-center justify-center gap-0.5 flex-1 shrink-0 min-w-16 h-full text-gray-400"
+              className="flex flex-col items-center justify-center gap-0.5 shrink-0 w-16 h-full border-l border-gray-200 text-gray-400"
             >
               <svg className="w-5 h-5" viewBox="0 0 24 24">
                 <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>

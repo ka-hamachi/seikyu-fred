@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useSession, signIn } from "next-auth/react";
 import DriveImportModal from "./DriveImportModal";
 import type { LinkedFolderType } from "@/types";
 
@@ -22,6 +23,7 @@ interface LinkedFoldersProps {
 }
 
 export default function LinkedFolders({ type, month, accessToken, onSync }: LinkedFoldersProps) {
+  const { status: sessionStatus } = useSession();
   const [folders, setFolders] = useState<LinkedFolder[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -103,14 +105,23 @@ export default function LinkedFolders({ type, month, accessToken, onSync }: Link
 
   return (
     <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 mb-6">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-2 mb-3">
         <div className="flex items-center gap-2">
-          <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
           </svg>
           <p className="text-sm font-medium text-gray-600">連携フォルダ（{month}）</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3 whitespace-nowrap">
+          {/* 連携していないと同期できないので、同期ボタンの代わりに連携ボタンを出す */}
+          {sessionStatus === "unauthenticated" && (
+            <button
+              onClick={() => signIn("google")}
+              className="text-xs text-blue-500 hover:text-blue-700 transition-colors"
+            >
+              {folders.length > 0 ? "Google連携して同期する" : "Google連携"}
+            </button>
+          )}
           {folders.length > 0 && accessToken && (
             <button
               onClick={() => doSync(false)}
@@ -145,7 +156,7 @@ export default function LinkedFolders({ type, month, accessToken, onSync }: Link
 
       {folders.length === 0 ? (
         <p className="text-xs text-gray-300">
-          {accessToken ? "フォルダを追加すると、PDFが自動で取り込まれます" : "サイドバーからGoogle連携してください"}
+          {accessToken ? "フォルダを追加すると、PDFが自動で取り込まれます" : "Google連携すると、フォルダを追加できます"}
         </p>
       ) : (
         <div className="space-y-1.5">

@@ -39,9 +39,9 @@ const handler = NextAuth({
       clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
       authorization: {
         params: {
-          // drive.metadata は領収書の「フォルダを移す」用（置き場所などの情報の変更。ファイルの中身は変えられない）
+          // 領収書の「フォルダを移す」に必要（drive.metadata では appNotAuthorizedToFile になり移せない）
           scope:
-            "openid email profile https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.metadata",
+            "openid email profile https://www.googleapis.com/auth/drive",
           access_type: "offline",
           prompt: "consent",
         },

@@ -3,7 +3,7 @@ import type { drive_v3 } from "googleapis";
 // 使うのは files.get / files.update だけ
 export type DriveFilesClient = { files: Pick<drive_v3.Resource$Files, "get" | "update"> };
 
-// Google連携の権限が足りない（古い「読み取りだけ」の連携のまま）
+// Google連携の権限が足りない（「フォルダを移す」の権限が付く前の連携のまま）
 export class DriveScopeError extends Error {}
 
 const MAX_DEPTH = 30;
@@ -27,7 +27,7 @@ function parseGoogleError(err: unknown): { status: number; reason: string; messa
 export function toDriveError(err: unknown): Error {
   const { status, reason, message } = parseGoogleError(err);
   if (status === 401) return new DriveScopeError("Google連携の期限が切れています");
-  if (status === 403 && /insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(reason)) {
+  if (status === 403 && /insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT|appNotAuthorizedToFile/.test(reason)) {
     return new DriveScopeError("Google連携にファイルを移す権限がありません");
   }
   if (status === 403) return new Error(`ドライブ側で移動が許可されていません（${message}）`);

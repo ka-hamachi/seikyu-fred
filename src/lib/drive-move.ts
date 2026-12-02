@@ -7,6 +7,8 @@ export type DriveFilesClient = { files: Pick<drive_v3.Resource$Files, "get" | "u
 export class DriveScopeError extends Error {}
 
 const MAX_DEPTH = 30;
+// 場所を確かめるとき、一度に送る件数
+const CHECK_CHUNK_SIZE = 10;
 
 function parseGoogleError(err: unknown): { status: number; reason: string; message: string } {
   const e = err as {
@@ -93,6 +95,65 @@ export async function moveDriveFile(drive: DriveFilesClient, fileId: string, des
     if (err instanceof Error && !("response" in err) && !("status" in err) && !("code" in err)) throw err;
     throw toDriveError(err);
   }
+}
+
+/**
+ * ファイルが今、同期したフォルダのどれかに本当に入っているか
+ * ドライブのフォルダ一覧は、移した直後は古いままのことがあるので、ファイル自体を見て確かめる
+ * 確かめられないときは unknown（呼び出し側は、消さない・そのまま扱う）
+ */
+export async function findCurrentFolder(
+  drive: DriveFilesClient,
+  fileId: string,
+  folders: Map<string, string>
+): Promise<{ status: "inside"; folderName: string } | { status: "outside" | "unknown" }> {
+  // マイドライブ全体（"root"）を連携している場合は、実際のIDと比べられない
+  if (folders.has("root")) return { status: "unknown" };
+  try {
+    const res = await drive.files.get({ fileId, fields: "parents, trashed", supportsAllDrives: true });
+    const file = res.data as drive_v3.Schema$File;
+    if (file.trashed) return { status: "outside" };
+    if (!file.parents || file.parents.length === 0) return { status: "unknown" };
+    const parent = file.parents.find((p) => folders.has(p));
+    return parent ? { status: "inside", folderName: folders.get(parent)! } : { status: "outside" };
+  } catch {
+    return { status: "unknown" };
+  }
+}
+
+/**
+ * 表とドライブの一覧が食い違う行について、本当の場所を確かめて直す内容を返す
+ * 対象: 一覧にない行（消す前の確認）と、フォルダ名が一覧と違う行
+ * - 同期したフォルダの外に出ていれば removedIds（表から消す）
+ * - 中にあってフォルダ名が違えば renames（フォルダ名を直す。元のフォルダに戻した場合など）
+ * - 確かめられなければ、一覧にない行は消し（ファイルが削除された場合）、一覧にある行はそのままにする
+ */
+export async function planFolderFixes(
+  drive: DriveFilesClient,
+  rows: { id: string; drive_file_id: string; source_folder: string | null }[],
+  listed: Map<string, { sourceFolder: string }>,
+  folders: Map<string, string>
+): Promise<{ removedIds: string[]; renames: { id: string; folderName: string }[] }> {
+  const mismatched = rows.filter((row) => {
+    const file = listed.get(row.drive_file_id);
+    return !file || file.sourceFolder !== row.source_folder;
+  });
+
+  const removedIds: string[] = [];
+  const renames: { id: string; folderName: string }[] = [];
+  for (let i = 0; i < mismatched.length; i += CHECK_CHUNK_SIZE) {
+    await Promise.all(
+      mismatched.slice(i, i + CHECK_CHUNK_SIZE).map(async (row) => {
+        const current = await findCurrentFolder(drive, row.drive_file_id, folders);
+        const goneFromList = !listed.has(row.drive_file_id);
+        if (current.status === "outside" || (current.status === "unknown" && goneFromList)) removedIds.push(row.id);
+        else if (current.status === "inside" && current.folderName !== row.source_folder) {
+          renames.push({ id: row.id, folderName: current.folderName });
+        }
+      })
+    );
+  }
+  return { removedIds, renames };
 }
 
 /**

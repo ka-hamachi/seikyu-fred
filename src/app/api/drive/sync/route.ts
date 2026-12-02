@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { google, drive_v3 } from "googleapis";
 import { supabase } from "@/lib/supabase";
 import { parsePdfWithGemini, parseReceiptWithGemini, extractClientFromFileName } from "@/lib/pdf-parser";
+import { findCurrentFolder, planFolderFixes } from "@/lib/drive-move";
 import type { LinkedFolderType } from "@/types";
 
 const TABLE_BY_TYPE: Record<LinkedFolderType, string> = {
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
 
   // 2. Collect all invoice files (PDF + images) recursively + fetch existing DB records in parallel
   const driveFiles = new Map<string, { id: string; name: string; mimeType: string; sourceFolder: string }>();
+  const scannedFolders = new Map<string, string>(); // フォルダID → フォルダ名
   const errors: string[] = [];
   // 1つでもフォルダの読み込みに失敗したら、Driveの一覧が不完全なので削除判定は行わない
   let scanFailed = false;
@@ -71,6 +73,7 @@ export async function POST(req: NextRequest) {
   }
 
   async function collectFiles(folderId: string, folderName: string) {
+    scannedFolders.set(folderId, folderName);
     // Fetch invoice files (PDF, PNG, JPEG, WEBP) and subfolders in parallel
     const [files, subfolders] = await Promise.all([
       listAllFiles(
@@ -134,11 +137,25 @@ export async function POST(req: NextRequest) {
   }
 
   const removedIds: string[] = [];
-  if (!scanFailed) {
+  // 領収書は、下で本当の場所を確かめてから消す
+  if (!scanFailed && type !== "receipt") {
     for (const [driveFileId, invoiceId] of existingByDriveId) {
       if (!driveFiles.has(driveFileId)) {
         removedIds.push(invoiceId);
       }
+    }
+  }
+
+  // 領収書は「フォルダを移す」で移せる。移した直後や戻した直後はドライブの一覧が古いことがあるので、
+  // 表と一覧が食い違うものは、ファイルの本当の場所を確かめてから消す・フォルダ名を直す
+  let renamedCount = 0;
+  if (type === "receipt" && !scanFailed) {
+    const fixes = await planFolderFixes(drive, existingResult.data || [], driveFiles, scannedFolders);
+    removedIds.push(...fixes.removedIds);
+    for (const { id, folderName } of fixes.renames) {
+      const { error } = await supabase.from(tableName).update({ source_folder: folderName }).eq("id", id);
+      if (error) errors.push(`Update folder: ${error.message}`);
+      else renamedCount++;
     }
   }
 
@@ -149,6 +166,14 @@ export async function POST(req: NextRequest) {
       let name = ""; // 請求書は請求先・請求元、領収書は商品名
       let amount = 0;
       let memo: string | null = null;
+      let sourceFolder = file.sourceFolder;
+
+      // 一覧が古いせいで、外へ移した領収書をまた追加しないようにする
+      if (isReceipt) {
+        const current = await findCurrentFolder(drive, driveFileId, scannedFolders);
+        if (current.status === "outside") return false;
+        if (current.status === "inside") sourceFolder = current.folderName;
+      }
 
       try {
         const dlRes = await drive.files.get(
@@ -181,7 +206,7 @@ export async function POST(req: NextRequest) {
         issue_date: month + "-01",
         pdf_file_name: file.name,
         drive_file_id: driveFileId,
-        source_folder: file.sourceFolder,
+        source_folder: sourceFolder,
         memo,
       });
 
@@ -211,6 +236,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     added: addedCount,
     removed: removedCount,
+    renamed: renamedCount,
     removalSkipped: scanFailed || undefined,
     errors: errors.length > 0 ? errors : undefined,
   });

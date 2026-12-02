@@ -14,7 +14,7 @@ const ID_BATCH = 100;
 /**
  * 選んだ領収書のファイルを、Googleドライブ上で別のフォルダに移す
  * body: { ids, folderId, folderName, allowUnlinked? }
- * 移動先がどの連携フォルダにも入っていないと次の同期で一覧から消えるので、
+ * 移動先がどの連携フォルダにも入っていない場合は一覧から消すので、
  * allowUnlinked がなければ何も移さずに needsConfirm を返す
  */
 export async function POST(req: NextRequest) {
@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
     .filter((r) => !r.drive_file_id)
     .map((r) => ({ name: r.product_name, reason: "手動で追加した領収書なので、ドライブにファイルがありません" }));
 
+  const unlinked = linkedMonths.length === 0;
   let moved = 0;
   let needsReconnect = false;
   const otherMonths = new Set<string>();
@@ -82,13 +83,16 @@ export async function POST(req: NextRequest) {
           return;
         }
 
-        // ドライブで移せたものだけ、一覧のフォルダ名（必要なら月も）を合わせる
+        // ドライブで移せたものだけ、一覧に反映する
+        // 連携フォルダの外なら一覧から消し、中ならフォルダ名（必要なら月も）を合わせる
         const currentMonth = String(row.issue_date).slice(0, 7);
         const month = chooseMonth(currentMonth, linkedMonths);
-        const { error } = await supabase
-          .from("receipts")
-          .update({ source_folder: folderName, ...(month !== currentMonth ? { issue_date: `${month}-01` } : {}) })
-          .eq("id", row.id);
+        const { error } = unlinked
+          ? await supabase.from("receipts").delete().eq("id", row.id)
+          : await supabase
+              .from("receipts")
+              .update({ source_folder: folderName, ...(month !== currentMonth ? { issue_date: `${month}-01` } : {}) })
+              .eq("id", row.id);
         if (error) {
           failed.push({ name: row.product_name, reason: `ドライブでは移しましたが、一覧を更新できませんでした（${error.message}）` });
           return;
@@ -99,5 +103,5 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({ moved, failed, needsReconnect, otherMonths: [...otherMonths].sort() });
+  return NextResponse.json({ moved, failed, needsReconnect, removedFromList: unlinked && moved > 0, otherMonths: [...otherMonths].sort() });
 }

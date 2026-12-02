@@ -111,7 +111,7 @@ Googleドライブでも、元のフォルダからなくなります。`)) retu
       let data = await post(false);
       if (data.needsConfirm) {
         if (!confirm(`「${folderName}」は、領収書の連携フォルダに入っていません。
-移すと、次の同期でこの一覧から消えます（コメントも消えます）。
+移すと、この一覧から消えます（コメントも消えます）。
 それでも移しますか？`)) {
           setBulkActing(false);
           return;
@@ -125,6 +125,7 @@ Googleドライブでも、元のフォルダからなくなります。`)) retu
         const failed: { name: string; reason: string }[] = data.failed || [];
         const parts: string[] = [];
         if (data.moved > 0) parts.push(`${data.moved}件を「${folderName}」に移しました`);
+        if (data.removedFromList) parts.push("連携フォルダの外なので、この一覧からは消えました");
         if (data.otherMonths?.length > 0) parts.push(`移した先の月（${data.otherMonths.join("、")}）に表示されます`);
         if (data.needsReconnect) {
           parts.push("Google連携をいったん解除して、もう一度連携してください");

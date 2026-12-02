@@ -64,9 +64,10 @@ export default function LinkedFolders({ type, month, accessToken, onSync }: Link
         const parts: string[] = [];
         if (data.added > 0) parts.push(`${data.added}件追加`);
         if (data.removed > 0) parts.push(`${data.removed}件削除`);
+        if (data.renamed > 0) parts.push(`${data.renamed}件のフォルダ名を更新`);
         if (data.removalSkipped) parts.push("フォルダの読み込みに失敗したため削除はスキップしました");
         if (data.errors && data.errors.length > 0) parts.push(`エラー: ${data.errors[0]}`);
-        if (data.added > 0 || data.removed > 0) onSync();
+        if (data.added > 0 || data.removed > 0 || data.renamed > 0) onSync();
         if (parts.length > 0) {
           setSyncMessage(parts.join(" / "));
         } else if (!silent) {

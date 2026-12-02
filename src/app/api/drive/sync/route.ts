@@ -3,14 +3,8 @@ import { google, drive_v3 } from "googleapis";
 import { supabase } from "@/lib/supabase";
 import { parsePdfWithGemini, parseReceiptWithGemini, extractClientFromFileName } from "@/lib/pdf-parser";
 import { findCurrentFolder, planFolderFixes } from "@/lib/drive-move";
+import { MOVABLE_TYPES, TABLE_BY_TYPE } from "@/lib/drive-types";
 import type { LinkedFolderType } from "@/types";
-
-const TABLE_BY_TYPE: Record<LinkedFolderType, string> = {
-  sales: "sales_invoices",
-  payment: "payment_invoices",
-  hightore_payment: "hightore_payment_invoices",
-  receipt: "receipts",
-};
 
 export async function POST(req: NextRequest) {
   const accessToken = req.headers.get("x-google-token");
@@ -136,9 +130,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const movable = MOVABLE_TYPES.includes(type as LinkedFolderType);
   const removedIds: string[] = [];
-  // 領収書は、下で本当の場所を確かめてから消す
-  if (!scanFailed && type !== "receipt") {
+  // 「フォルダを移す」を使える種別は、下で本当の場所を確かめてから消す
+  if (!scanFailed && !movable) {
     for (const [driveFileId, invoiceId] of existingByDriveId) {
       if (!driveFiles.has(driveFileId)) {
         removedIds.push(invoiceId);
@@ -146,10 +141,10 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 領収書は「フォルダを移す」で移せる。移した直後や戻した直後はドライブの一覧が古いことがあるので、
+  // 「フォルダを移す」で移した直後や戻した直後はドライブの一覧が古いことがあるので、
   // 表と一覧が食い違うものは、ファイルの本当の場所を確かめてから消す・フォルダ名を直す
   let renamedCount = 0;
-  if (type === "receipt" && !scanFailed) {
+  if (movable && !scanFailed) {
     const fixes = await planFolderFixes(drive, existingResult.data || [], driveFiles, scannedFolders);
     removedIds.push(...fixes.removedIds);
     for (const { id, folderName } of fixes.renames) {
@@ -168,8 +163,8 @@ export async function POST(req: NextRequest) {
       let memo: string | null = null;
       let sourceFolder = file.sourceFolder;
 
-      // 一覧が古いせいで、外へ移した領収書をまた追加しないようにする
-      if (isReceipt) {
+      // 一覧が古いせいで、外へ移したファイルをまた追加しないようにする
+      if (movable) {
         const current = await findCurrentFolder(drive, driveFileId, scannedFolders);
         if (current.status === "outside") return false;
         if (current.status === "inside") sourceFolder = current.folderName;

@@ -4,10 +4,10 @@ import { useEffect, useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import type { Receipt } from "@/types";
 import { formatCurrency, getCurrentMonth, generateMonthOptions } from "@/lib/utils";
-import DriveImportModal from "@/components/DriveImportModal";
 import LinkedFolders from "@/components/LinkedFolders";
 import ReceiptModal from "@/components/ReceiptModal";
 import SortableHeader from "@/components/SortableHeader";
+import { useMoveToFolder } from "@/components/useMoveToFolder";
 
 export default function ReceiptsPage() {
   const { data: session } = useSession();
@@ -22,8 +22,6 @@ export default function ReceiptsPage() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkActing, setBulkActing] = useState(false);
-  const [movePickerOpen, setMovePickerOpen] = useState(false);
-  const [moveMessage, setMoveMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const monthOptions = generateMonthOptions();
 
   const handleSort = (key: string) => {
@@ -89,66 +87,13 @@ export default function ReceiptsPage() {
     fetchReceipts();
   };
 
-  // 選んだ領収書のファイルを、Googleドライブ上で別のフォルダに移す
-  const handleMove = async (folderId: string, folderName: string, folderPath: string) => {
-    const ids = Array.from(selectedIds);
-    if (!accessToken || ids.length === 0) return;
-    if (!confirm(`${ids.length}件を「${folderPath}」に移しますか？
-Googleドライブでも、元のフォルダからなくなります。`)) return;
-
-    const post = async (allowUnlinked: boolean) => {
-      const res = await fetch("/api/receipts/move", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-google-token": accessToken },
-        body: JSON.stringify({ ids, folderId, folderName, allowUnlinked }),
-      });
-      return res.json();
-    };
-
-    setBulkActing(true);
-    setMoveMessage(null);
-    try {
-      let data = await post(false);
-      if (data.needsConfirm) {
-        if (!confirm(`「${folderName}」は、領収書の連携フォルダに入っていません。
-移すと、この一覧から消えます（コメントも消えます）。
-それでも移しますか？`)) {
-          setBulkActing(false);
-          return;
-        }
-        data = await post(true);
-      }
-
-      if (data.error && !data.needsReconnect) {
-        setMoveMessage({ text: `移せませんでした: ${data.error}`, isError: true });
-      } else {
-        const failed: { name: string; reason: string }[] = data.failed || [];
-        const parts: string[] = [];
-        if (data.moved > 0) parts.push(`${data.moved}件を「${folderName}」に移しました`);
-        if (data.removedFromList) parts.push("連携フォルダの外なので、この一覧からは消えました");
-        if (data.otherMonths?.length > 0) parts.push(`移した先の月（${data.otherMonths.join("、")}）に表示されます`);
-        if (data.needsReconnect) {
-          parts.push("Google連携をいったん解除して、もう一度連携してください");
-        } else if (failed.length > 0) {
-          parts.push(`${failed.length}件は移せませんでした: ${failed.map((f) => `${f.name}（${f.reason}）`).join("、")}`);
-        }
-        setMoveMessage({ text: parts.join(" / "), isError: failed.length > 0 || Boolean(data.needsReconnect) });
-        if (data.moved > 0) setSelectedIds(new Set());
-      }
-    } catch (err) {
-      setMoveMessage({ text: `通信エラー: ${String(err)}（ドライブでは移っている可能性があります）`, isError: true });
-    }
-    setBulkActing(false);
-    fetchReceipts();
-  };
-
-  const handleMoveClick = () => {
-    if (!accessToken) {
-      setMoveMessage({ text: "フォルダを移すには、先にGoogle連携をしてください", isError: true });
-      return;
-    }
-    setMovePickerOpen(true);
-  };
+  const { moving, clearMoveMessage, moveButton, moveMessage, movePicker } = useMoveToFolder({
+    type: "receipt",
+    accessToken,
+    selectedIds,
+    onMoved: () => setSelectedIds(new Set()),
+    onFinished: fetchReceipts,
+  });
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -198,16 +143,10 @@ Googleドライブでも、元のフォルダからなくなります。`)) retu
         <div className="flex items-center gap-2 md:gap-3 flex-wrap">
           {selectedIds.size > 0 && (
             <>
-              <button
-                onClick={handleMoveClick}
-                disabled={bulkActing}
-                className="px-3 md:px-4 py-2 md:py-2.5 bg-blue-500 text-white rounded-xl text-xs md:text-sm font-medium hover:bg-blue-600 transition-colors shadow-sm disabled:opacity-50"
-              >
-                フォルダを移す
-              </button>
+              {moveButton}
               <button
                 onClick={handleBulkDelete}
-                disabled={bulkActing}
+                disabled={bulkActing || moving}
                 className="px-3 md:px-4 py-2 md:py-2.5 bg-red-500 text-white rounded-xl text-xs md:text-sm font-medium hover:bg-red-600 transition-colors shadow-sm disabled:opacity-50"
               >
                 {selectedIds.size}件を削除
@@ -219,7 +158,7 @@ Googleドライブでも、元のフォルダからなくなります。`)) retu
             onChange={(e) => {
               setLoading(true);
               setSelectedIds(new Set());
-              setMoveMessage(null);
+              clearMoveMessage();
               setSelectedMonth(e.target.value);
             }}
             className="px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-200 transition-all cursor-pointer"
@@ -245,11 +184,7 @@ Googleドライブでも、元のフォルダからなくなります。`)) retu
         onSync={fetchReceipts}
       />
 
-      {moveMessage && (
-        <div className={`mb-6 px-4 py-3 rounded-xl text-sm ${moveMessage.isError ? "bg-red-50 text-red-600" : "bg-blue-50 text-blue-600"}`}>
-          {moveMessage.text}
-        </div>
-      )}
+      {moveMessage}
 
       {loading ? (
         <div className="flex items-center justify-center py-20">
@@ -331,12 +266,7 @@ Googleドライブでも、元のフォルダからなくなります。`)) retu
         </div>
       )}
 
-      <DriveImportModal
-        isOpen={movePickerOpen}
-        onClose={() => setMovePickerOpen(false)}
-        onSelect={handleMove}
-        accessToken={accessToken}
-      />
+      {movePicker}
 
       {modalOpen && <ReceiptModal initialDate={initialDate} onClose={() => setModalOpen(false)} onSubmit={handleAdd} />}
     </div>

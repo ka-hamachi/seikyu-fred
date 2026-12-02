@@ -8,6 +8,7 @@ import StatusBadge from "@/components/StatusBadge";
 import InvoiceModal from "@/components/InvoiceModal";
 import LinkedFolders from "@/components/LinkedFolders";
 import SortableHeader from "@/components/SortableHeader";
+import { useMoveToFolder } from "@/components/useMoveToFolder";
 
 function getCurrentMonth(): string {
   const now = new Date();
@@ -157,6 +158,14 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
     fetchInvoices();
   };
 
+  const { moving, clearMoveMessage, moveButton, moveMessage, movePicker } = useMoveToFolder({
+    type: folderType,
+    accessToken,
+    selectedIds,
+    onMoved: () => setSelectedIds(new Set()),
+    onFinished: fetchInvoices,
+  });
+
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -236,9 +245,10 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
               >
                 入金不要にする
               </button>
+              {moveButton}
               <button
                 onClick={handleBulkDelete}
-                disabled={bulkActing}
+                disabled={bulkActing || moving}
                 className="px-4 py-2.5 bg-red-500 text-white rounded-xl text-sm font-medium hover:bg-red-600 transition-colors shadow-sm disabled:opacity-50"
               >
                 {selectedIds.size}件を削除
@@ -247,7 +257,12 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
           )}
           <select
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            onChange={(e) => {
+              // 見えていない月の請求書を、移したり消したりしないように選択を外す
+              setSelectedIds(new Set());
+              clearMoveMessage();
+              setSelectedMonth(e.target.value);
+            }}
             className="px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-200 transition-all cursor-pointer"
           >
             {monthOptions.map((opt) => (
@@ -270,6 +285,8 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
         accessToken={accessToken}
         onSync={fetchInvoices}
       />
+
+      {moveMessage}
 
       {loading ? (
         <div className="flex items-center justify-center py-20">
@@ -384,6 +401,8 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
           </table>
         </div>
       )}
+
+      {movePicker}
 
       <InvoiceModal isOpen={modalOpen} onClose={() => setModalOpen(false)} onSubmit={handleAdd} title="支払い請求書を追加" showNotRequired />
     </div>

@@ -6,6 +6,7 @@ export default function HighTorePaymentInvoicesPage() {
       title="【HighTore】支払い請求書"
       apiPath="/api/hightore/payment-invoices"
       folderType="hightore_payment"
+      showApplication
     />
   );
 }

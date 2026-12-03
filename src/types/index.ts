@@ -18,6 +18,7 @@ export interface PaymentInvoice {
   amount: number;
   status: "unpaid" | "paid" | "not_required";
   checkStatus: "unchecked" | "checked";
+  applicationStatus?: "not_applied" | "applied"; // HighTore のみ
   issueDate: string;
   dueDate: string;
   pdfFileName?: string;

@@ -31,9 +31,10 @@ interface PaymentInvoicesViewProps {
   title: string;
   apiPath: string;
   folderType: LinkedFolderType;
+  showApplication?: boolean; // 「申請」の列を出すか（HighTore のみ）
 }
 
-export default function PaymentInvoicesView({ title, apiPath, folderType }: PaymentInvoicesViewProps) {
+export default function PaymentInvoicesView({ title, apiPath, folderType, showApplication = false }: PaymentInvoicesViewProps) {
   const { data: session } = useSession();
   const accessToken = (session as unknown as Record<string, string>)?.accessToken || null;
 
@@ -116,6 +117,16 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
     fetchInvoices();
   };
 
+  const handleApplicationStatusChange = async (id: string, applicationStatus: "not_applied" | "applied") => {
+    const res = await fetch(apiPath, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, applicationStatus }),
+    });
+    if (!res.ok) alert(`申請を変更できませんでした: ${(await res.json()).error}`);
+    fetchInvoices();
+  };
+
   const handleDelete = async (id: string) => {
     if (!confirm("この請求書を削除しますか？")) return;
     await fetch(`${apiPath}?id=${id}`, { method: "DELETE" });
@@ -191,6 +202,7 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
       else if (sortKey === "amount") cmp = a.amount - b.amount;
       else if (sortKey === "sourceFolder") cmp = (a.sourceFolder || "").localeCompare(b.sourceFolder || "", "ja");
       else if (sortKey === "checkStatus") cmp = a.checkStatus.localeCompare(b.checkStatus);
+      else if (sortKey === "applicationStatus") cmp = (a.applicationStatus || "").localeCompare(b.applicationStatus || "");
       else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
       return sortDir === "desc" ? -cmp : cmp;
     });
@@ -308,15 +320,16 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
         </div>
       ) : (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
-          <table className="w-full min-w-[1030px] table-fixed">
+          <table className={`w-full table-fixed ${showApplication ? "min-w-[1070px]" : "min-w-[1030px]"}`}>
             <colgroup>
               <col style={{ width: "40px" }} />
               <col style={{ width: "270px" }} />
               <col style={{ width: "110px" }} />
               <col style={{ width: "120px" }} />
               <col style={{ width: "90px" }} />
+              {showApplication && <col style={{ width: "110px" }} />}
               <col style={{ width: "110px" }} />
-              <col style={{ width: "240px" }} />
+              <col style={{ width: showApplication ? "170px" : "240px" }} />
               <col style={{ width: "50px" }} />
             </colgroup>
             <thead>
@@ -333,6 +346,9 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
                 <SortableHeader label="金額" sortKey="amount" currentSort={sortKey} currentDir={sortDir} onSort={handleSort} align="right" />
                 <SortableHeader label="フォルダ" sortKey="sourceFolder" currentSort={sortKey} currentDir={sortDir} onSort={handleSort} />
                 <SortableHeader label="チェック" sortKey="checkStatus" currentSort={sortKey} currentDir={sortDir} onSort={handleSort} />
+                {showApplication && (
+                  <SortableHeader label="申請" sortKey="applicationStatus" currentSort={sortKey} currentDir={sortDir} onSort={handleSort} />
+                )}
                 <SortableHeader label="ステータス" sortKey="status" currentSort={sortKey} currentDir={sortDir} onSort={handleSort} />
                 <th className="text-left text-xs font-medium text-gray-400 px-6 py-4">コメント</th>
                 <th className="text-right text-xs font-medium text-gray-400 px-6 py-4"></th>
@@ -373,6 +389,22 @@ export default function PaymentInvoicesView({ title, apiPath, folderType }: Paym
                       <option value="checked">確認済</option>
                     </select>
                   </td>
+                  {showApplication && (
+                    <td className="px-6 py-4">
+                      <select
+                        value={inv.applicationStatus || "not_applied"}
+                        onChange={(e) => handleApplicationStatusChange(inv.id, e.target.value as "not_applied" | "applied")}
+                        className={`text-xs font-medium px-3 py-1.5 rounded-full border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-1 ${
+                          inv.applicationStatus === "applied"
+                            ? "bg-indigo-100 text-indigo-700 focus:ring-indigo-300"
+                            : "bg-orange-100 text-orange-700 focus:ring-orange-300"
+                        }`}
+                      >
+                        <option value="not_applied">未申請</option>
+                        <option value="applied">申請済み</option>
+                      </select>
+                    </td>
+                  )}
                   <td className="px-6 py-4">
                     <StatusBadge status={inv.status} onChange={(s) => handleStatusChange(inv.id, s as "unpaid" | "paid" | "not_required")} showNotRequired />
                   </td>

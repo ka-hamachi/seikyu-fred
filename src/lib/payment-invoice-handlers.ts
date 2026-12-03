@@ -3,8 +3,9 @@ import { supabase, fetchAll } from "@/lib/supabase";
 
 /**
  * 支払い請求書APIのハンドラー（FRED / HighTore で同じ処理をテーブルだけ変えて使う）
+ * hasApplication: 「申請」の列（application_status）があるテーブルか（HighTore のみ）
  */
-export function createPaymentInvoiceHandlers(table: string) {
+export function createPaymentInvoiceHandlers(table: string, { hasApplication = false } = {}) {
   async function GET() {
     const { data, error } = await fetchAll(() =>
       supabase.from(table).select("*").order("created_at", { ascending: false })
@@ -18,6 +19,7 @@ export function createPaymentInvoiceHandlers(table: string) {
       amount: row.amount,
       status: row.status,
       checkStatus: row.check_status || "unchecked",
+      ...(hasApplication ? { applicationStatus: row.application_status || "not_applied" } : {}),
       issueDate: row.issue_date,
       dueDate: row.due_date || "",
       pdfFileName: row.pdf_file_name || "",
@@ -63,6 +65,7 @@ export function createPaymentInvoiceHandlers(table: string) {
     if (updates.dueDate !== undefined) dbUpdates.due_date = updates.dueDate || null;
     if (updates.memo !== undefined) dbUpdates.memo = updates.memo;
     if (updates.checkStatus !== undefined) dbUpdates.check_status = updates.checkStatus;
+    if (hasApplication && updates.applicationStatus !== undefined) dbUpdates.application_status = updates.applicationStatus;
 
     if (ids && Array.isArray(ids)) {
       const { error } = await supabase
